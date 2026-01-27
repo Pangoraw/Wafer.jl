@@ -255,7 +255,7 @@ function compile(f, T; func_name=nothing, always_inline=false)
             else
                 fnbody
             end
-            IR.block!(mlir_block) do
+            IR.with_block(mlir_block) do
                 terminated = false
                 for ssa in b.stmts
                     terminated |= interp_stmt(state, ir, ssa, ir.stmts[ssa][:inst])
@@ -271,42 +271,48 @@ function compile(f, T; func_name=nothing, always_inline=false)
 
         name = something(func_name, f isa Function ? string(nameof(f)) : string(f))
 
-        ext_modreg = Region()
-        ext_modbody = Block()
-        push!(ext_modreg, ext_modbody)
-        
-        current_top_level_mod = IR.Operation(IR.mmodule())
-        IR.block!(IR.first_block(IR.region(current_top_level_mod, 1))) do
-            Dialects.enzymexla_tt_ext.module_(; sym_name=name, bodyRegion=ext_modreg)
-        end
-
         modreg = Region()
         modbody = Block()
         push!(modreg, modbody)
-        mod = IR.block!(ext_modbody) do
+
+        in_compile = !isnothing(IR.current_module(; throw_error=false))
+        mod = if in_compile
+            ext_modreg = Region()
+            ext_modbody = Block()
+            push!(ext_modreg, ext_modbody)
+
+            current_top_level_mod = IR.Operation(IR.current_module())
+            IR.with_block(IR.first_block(IR.region(current_top_level_mod, 1))) do
+                Dialects.enzymexla_tt_ext.module_(; sym_name=name, bodyRegion=ext_modreg)
+            end
+
+            mod = IR.with_block(ext_modbody) do
+                Dialects.builtin.module_(; sym_name=name, bodyRegion=modreg)
+            end
+        else
             Dialects.builtin.module_(; sym_name=name, bodyRegion=modreg)
         end
 
-        fn = IR.block!(modbody) do
+        fn = IR.with_block(modbody) do
             fn = Dialects.tt.func(; sym_name=name, function_type=IR.FunctionType(types, IR.Type[]), body=reg)
             IR.verify(fn)
             fn
         end
 
         pm = IR.PassManager()
-        parse(IR.OpPassManager(pm), "builtin.module(enzyme-lift-cf-to-scf,canonicalize,func.func(canonicalize-loops),affine-cfg,canonicalize,func.func(canonicalize-loops))")
+        parse(IR.OpPassManager(pm), "builtin.module(enzyme-lift-cf-to-scf,canonicalize,func.func(canonicalize-loops),affine-cfg,canonicalize,canonicalize-scf-for,func.func(canonicalize-loops))")
         IR.run!(pm, mod)
 
-        run_if_hoisting!(mod)
+        run_wafer_passes!(mod)
 
         IR.run!(pm, mod)
 
-        return MLIR.IR.SymbolRefAttribute(
+        return in_compile ? MLIR.IR.SymbolRefAttribute(
             name,
             MLIR.IR.Attribute[
                 MLIR.IR.FlatSymbolRefAttribute(name),
                 MLIR.IR.FlatSymbolRefAttribute(name),
             ],
-        )
+        ) : mod
     end
 end
