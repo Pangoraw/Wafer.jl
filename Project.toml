@@ -1,0 +1,18 @@
+name = "Wafer"
+uuid = "4a8d5f40-7ee2-4528-aa8c-fcf87f26e7cf"
+version = "0.1.0"
+authors = ["Paul Berg <9824244+Pangoraw@users.noreply.github.com>"]
+
+[deps]
+Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[compat]
+Reactant = "0.2.158"
+Test = "1.11.0"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
