@@ -17,10 +17,15 @@ include("./compiler.jl")
 reactant_to_ref(::Reactant.TracedRArray{T}) where {T} = Wafer.Ref{T}
 reactant_to_ref(::Reactant.TracedRNumber{N}) where {N} = Wafer.Value{N}
 
+"""
+    wafer_call(f::Function, args...)
+
+Calls a Wafer kernel and embeds its IR within a larger Reactant program.
+"""
 @noinline function wafer_call(f, args...; grid, cluster)
     T = map(reactant_to_ref, args)
 
-    fn = Reactant.call_with_native(Wafer.compile, f, T)
+    fn = Reactant.call_with_native(Wafer.compile_in_reactant, f, T)
 
     result_types = MLIR.IR.Type[]
     output_operand_aliases = MLIR.IR.Attribute[]
@@ -32,7 +37,7 @@ reactant_to_ref(::Reactant.TracedRNumber{N}) where {N} = Wafer.Value{N}
                 output_operand_aliases,
                 IR.Attribute(
                     Reactant.MLIR.API.stablehloOutputOperandAliasGet(
-                        IR.context(), 1, Int64[i - 1], Int64(i - 1), 0, C_NULL
+                        IR.current_context(), 1, Int64[i - 1], Int64(i - 1), 0, C_NULL
                     ),
                 ),
             )

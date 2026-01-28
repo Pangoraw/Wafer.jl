@@ -31,7 +31,6 @@ function get_mlir_type(::Type{Ref{T}}) where {T}
     parse(IR.Type, str)
 end
 function get_mlir_type(::UnionAll)
-    # str = sprint(show, get_mlir_type(T))[9 : end - 4]
     str = "tensor<?xf32>"
     parse(IR.Type, str)
 end
@@ -200,10 +199,10 @@ end
 function compile(f, T; func_name=nothing, always_inline=false)
     ir, RT = Interpreter.get_ircode(f, T; always_inline)
 
-    # if RT !== Nothing
-    #     display(ir)
-    #     error("kernel $f does not return nothing ($RT)")
-    # end
+    # if RT !== Nothing
+    #     display(ir)
+    #     error("kernel $f does not return nothing ($RT)")
+    # end
 
     # todo: support closures
     nargs = length(T)
@@ -275,23 +274,7 @@ function compile(f, T; func_name=nothing, always_inline=false)
         modbody = Block()
         push!(modreg, modbody)
 
-        in_compile = !isnothing(IR.current_module(; throw_error=false))
-        mod = if in_compile
-            ext_modreg = Region()
-            ext_modbody = Block()
-            push!(ext_modreg, ext_modbody)
-
-            current_top_level_mod = IR.Operation(IR.current_module())
-            IR.with_block(IR.first_block(IR.region(current_top_level_mod, 1))) do
-                Dialects.enzymexla_tt_ext.module_(; sym_name=name, bodyRegion=ext_modreg)
-            end
-
-            mod = IR.with_block(ext_modbody) do
-                Dialects.builtin.module_(; sym_name=name, bodyRegion=modreg)
-            end
-        else
-            Dialects.builtin.module_(; sym_name=name, bodyRegion=modreg)
-        end
+        mod = Dialects.builtin.module_(; sym_name=name, bodyRegion=modreg)
 
         fn = IR.with_block(modbody) do
             fn = Dialects.tt.func(; sym_name=name, function_type=IR.FunctionType(types, IR.Type[]), body=reg)
@@ -307,12 +290,33 @@ function compile(f, T; func_name=nothing, always_inline=false)
 
         IR.run!(pm, mod)
 
-        return in_compile ? MLIR.IR.SymbolRefAttribute(
+        return mod
+    end
+end
+
+function compile_in_reactant(f, T)
+    IR.with_context(; allow_use_existing=true) do ctx
+        ext_modreg = Region()
+        ext_modbody = Block()
+        push!(ext_modreg, ext_modbody)
+
+        mod = IR.with_block(ext_modbody) do
+            compile(f, T)
+        end
+
+        name = String(IR.getattr(mod, "sym_name"))
+
+        current_top_level_mod = IR.Operation(IR.current_module())
+        IR.with_block(IR.first_block(IR.region(current_top_level_mod, 1))) do
+            Dialects.enzymexla_tt_ext.module_(; sym_name=name, bodyRegion=ext_modreg)
+        end
+
+        return MLIR.IR.SymbolRefAttribute(
             name,
             MLIR.IR.Attribute[
                 MLIR.IR.FlatSymbolRefAttribute(name),
                 MLIR.IR.FlatSymbolRefAttribute(name),
             ],
-        ) : mod
+        )
     end
 end

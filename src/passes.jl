@@ -104,13 +104,17 @@ function IR.pass_run(ctx::IR.Context, ::HoistIfOps, func_op::IR.Operation)
     ifs_to_hoist = IR.Operation[]
     whiles_to_massage = IR.Operation[]
 
-    IR.visit(func_op) do op
+    collect_ops(op) = begin
+        IR.visit(collect_ops, op)
         if IR.name(op) == "scf.if"
             push!(ifs_to_hoist, op)
         elseif IR.name(op) == "scf.while"
             push!(whiles_to_massage, op)
         end
+        return true
     end
+
+    IR.visit(collect_ops, func_op)
 
     foreach(hoist_if!, ifs_to_hoist)
     foreach(massage_while_cond!, whiles_to_massage)
